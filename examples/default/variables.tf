@@ -64,7 +64,7 @@ variable "is_govcloud_region" {
 #------------------------------------------------------------------------------
 variable "prereqs_keyvault_name" {
   type        = string
-  description = "Name of the 'prereqs' Key Vault to use for prereqs Vault deployment."
+  description = "Name of the existing 'prereqs' Key Vault to use for prereqs Vault deployment, containing secrets for Vault license and TLS certs."
 }
 
 variable "prereqs_keyvault_rg_name" {
@@ -184,13 +184,13 @@ variable "vault_seal_type" {
 
 variable "vault_seal_azurekeyvault_vault_name" {
   type        = string
-  description = "Name of the Azure Key Vault vault holding Vault's unseal key"
+  description = "Name of the existing Azure Key Vault vault holding Vault's unseal key. Can be the same as `var.prereqs_keyvault_name`."
   nullable    = true
 }
 
 variable "vault_seal_azurekeyvault_unseal_key_name" {
   type        = string
-  description = "Name of the Azure Key Vault key to use for auto-unseal"
+  description = "Name of the existing Azure Key Vault key contained in `var.vault_seal_azurekeyvault_vault_name` to use for auto-unseal"
   nullable    = true
 }
 
@@ -298,14 +298,19 @@ variable "lb_is_internal" {
 
 variable "lb_private_ip" {
   type        = string
-  description = "Private IP address for internal Azure Load Balancer. Only valid when `lb_is_internal` is `true`."
+  description = "Private IP address for internal Azure Load Balancer. Only valid when `lb_is_internal` is `true`. If not provided, a dynamic private IP will be assigned from the `lb_subnet_id` subnet."
   default     = null
 }
 
 variable "enable_vault_cluster_port_listener" {
   type        = bool
-  description = "Enable the Azure Load Balancer rule on Vault cluster port 8201. Ensure your network security rules allow 8201 from the peer cluster or other approved sources."
+  description = "Enable the Azure Load Balancer rule on Vault cluster port 8201. When enabled, the module also creates a dedicated health probe for replication traffic. Ensure your network security rules allow 8201 from the peer cluster or other approved sources."
   default     = false
+
+  validation {
+    condition     = !var.enable_vault_cluster_port_listener || var.create_lb
+    error_message = "enable_vault_cluster_port_listener can only be true when create_lb is true."
+  }
 }
 
 variable "vault_subnet_id" {
@@ -371,6 +376,28 @@ variable "vmss_vm_count" {
   type        = number
   description = "Number of VM instances in the VMSS."
   default     = 6
+}
+
+variable "vmss_automatic_instance_repair_enabled" {
+  type        = bool
+  description = "Boolean to enable automatic instance repair for the VMSS. Requires `create_lb` to be `true` so the VMSS can use the Vault load balancer health probe."
+  default     = true
+
+  validation {
+    condition     = var.create_lb == true || var.vmss_automatic_instance_repair_enabled == false
+    error_message = "Automatic instance repair requires `create_lb` to be `true`."
+  }
+}
+
+variable "vmss_automatic_instance_repair_grace_period" {
+  type        = string
+  description = "Amount of time to wait after a VMSS instance state change before automatic repairs begin, expressed as an ISO 8601 duration between 30 minutes and 90 minutes."
+  default     = "PT30M"
+
+  validation {
+    condition     = can(regex("^PT(3[0-9]|[4-8][0-9]|90)M$", var.vmss_automatic_instance_repair_grace_period))
+    error_message = "Automatic instance repair grace period must be an ISO 8601 duration from PT30M through PT90M."
+  }
 }
 
 variable "vm_sku" {
