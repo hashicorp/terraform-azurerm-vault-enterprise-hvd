@@ -31,6 +31,64 @@ see [Deployment customizations](https://github.com/hashicorp/terraform-azurerm-v
 
 There is a helper doc for tls cert generation should you need it [TLS](https://github.com/hashicorp/terraform-azurerm-vault-enterprise-hvd/blob/0.2.0/docs/tls.md).
 
+## Cryptography and post-quantum readiness
+
+### Settings
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `vault_tls_min_version` | `null` (Vault's built-in default) | Minimum TLS version on the Vault API listener: `tls12` or `tls13` |
+| `vault_tls_cipher_suites` | `null` (Vault's built-in defaults) | TLS 1.2 cipher suites on the Vault API listener. No effect on TLS 1.3 |
+| `vault_tls_enforce_strong_keys` | `false` | Stop the startup script before Vault starts when the boot-time certificate check finds an issue, instead of logging a warning |
+
+With these variables unset, the rendered Vault configuration is unchanged.
+
+In this module `vault_tls_disable_client_certs` defaults to `false`, so the Vault UI may prompt for a client certificate. The AWS and GCP Vault modules default it to `true`.
+
+**Upgrading:** The VMSS uses `upgrade_mode = "Manual"`. Existing VMSS instances pick up changes to these settings, and to the startup script, only after they are reimaged.
+
+### Recommended profiles
+
+- **CNSA 1.0 interim:** `vault_tls_min_version = "tls12"` and `vault_tls_cipher_suites = ["TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384", "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"]`.
+- **Post-quantum hybrid key exchange:** `vault_tls_min_version = "tls13"` and a `vault_version` from the table below. Hybrid key exchange is only available in TLS 1.3.
+
+### Vault versions
+
+First Vault Enterprise release in each line whose TLS stack offers each hybrid group, measured on 2026-12-08 with official `linux_arm64` builds. "Inferred" means the release was not tested and the result is inferred from the Go version it was built with.
+
+| Release line | First with `X25519MLKEM768` | First with `SecP384r1MLKEM1024` |
+| --- | --- | --- |
+| 1.19.x | 1.19.4 | 1.19.22 |
+| 1.20.x | 1.20.0 (inferred) | 1.20.16 |
+| 1.21.x | 1.21.0 (inferred) | 1.21.11 |
+| 2.x | 2.0.0 | 2.0.0 |
+
+FIPS 140-3 builds offer neither group (measured on 2.2.2 FIPS 140-3).
+
+### Certificates
+
+- Use a P-384 or RSA-3072 (or larger) key for both the leaf certificate and the CA, with SHA-384 signatures.
+- At boot, the startup script checks the TLS certificate, its chain and the CA bundle. It logs each certificate's key algorithm, key size or curve and signature algorithm, and checks that the private key matches the certificate. It reports RSA keys under 3072 bits, EC curves other than P-384 or P-521, Ed25519 or Ed448 keys, and SHA-1 or MD5 signatures. Only public certificate data is logged.
+- By default, findings are logged as warnings and Vault still starts. Set `vault_tls_enforce_strong_keys = true` to stop the startup script with exit code 8 before Vault starts.
+
+### What Terraform doesn't control
+
+- The TLS stack is part of the Vault binary. Which hybrid groups are offered depends on `vault_version`, not on this module.
+- The load balancer is a TCP passthrough load balancer. TLS terminates on the Vault nodes, so the listener settings above apply end to end.
+- Clients must offer a hybrid group too. In testing, RHEL 9's default OpenSSL sent only an X25519 key share and connected with classic key exchange.
+
+### Secret handling
+
+- The module passes Key Vault secret IDs to the VMs, never secret values. Custom data holds references only.
+- The startup script streams each secret straight to a file readable only by the Vault user. Secrets are never held in shell variables.
+- TLS secrets may be stored base64-encoded or as plain PEM.
+
+### Debugging the startup script
+
+- The startup script logs its progress to `/var/log/vault-cloud-init.log`.
+- Shell tracing (`set -x`) is off. Tracing would print values rendered into the script.
+- When a command fails, an error trap logs the line number and exit code. Find the failing command at that line of the rendered startup script.
+
 ## Replication
 
 For cross-cluster disaster recovery or performance replication requirements, see [Replication](https://github.com/hashicorp/terraform-azurerm-vault-enterprise-hvd/blob/0.2.0/docs/replication.md).
@@ -45,7 +103,7 @@ Set `enable_vault_cluster_port_listener = true` to add an Azure Load Balancer ru
 
 ## Key Vault
 
-This module requires auto-unseal and defaults to the Azure Key Vault seal mechanism. As a prequisite to deployment, the module requires both the Azure Key Vault and Key Vault Key to be provisioned (see `vault_seal_azurekeyvault_vault_name` and `vault_seal_azurekeyvault_unseal_key_name` variables below).
+This module requires auto-unseal and defaults to the Azure Key Vault seal mechanism. As a prequisite to deployment, the module requires both the Azure Key Vault and Key Vault Key to be provisioned (see `vault_seal_azurekeyvault_vault_name` and `vault_seal_azurekeyvault_unseal_key_name` variables below). The unseal key must be an RSA key of 3072 bits or larger, or an RSA-HSM key.
 
 ## Terraform configuration
 
@@ -105,13 +163,11 @@ This module requires auto-unseal and defaults to the Azure Key Vault seal mechan
 | <a name="input_prereqs_keyvault_name"></a> [prereqs\_keyvault\_name](#input\_prereqs\_keyvault\_name) | Name of the existing 'prereqs' Key Vault to use for prereqs Vault deployment, containing secrets for Vault license and TLS certs. | `string` | n/a | yes |
 | <a name="input_prereqs_keyvault_rg_name"></a> [prereqs\_keyvault\_rg\_name](#input\_prereqs\_keyvault\_rg\_name) | Name of the Resource Group where the 'prereqs' Key Vault resides. | `string` | n/a | yes |
 | <a name="input_vault_fqdn"></a> [vault\_fqdn](#input\_vault\_fqdn) | Fully qualified domain name of the Vault cluster. This name __must__ match a SAN entry in the TLS server certificate. | `string` | n/a | yes |
-| <a name="input_vault_license_keyvault_secret_id"></a> [vault\_license\_keyvault\_secret\_id](#input\_vault\_license\_keyvault\_secret\_id) | ID of Key Vault secret containing Vault license. | `string` | n/a | yes |
-| <a name="input_vault_seal_azurekeyvault_unseal_key_name"></a> [vault\_seal\_azurekeyvault\_unseal\_key\_name](#input\_vault\_seal\_azurekeyvault\_unseal\_key\_name) | Name of the existing Azure Key Vault key contained in `var.vault_seal_azurekeyvault_vault_name` to use for auto-unseal | `string` | n/a | yes |
-| <a name="input_vault_seal_azurekeyvault_vault_name"></a> [vault\_seal\_azurekeyvault\_vault\_name](#input\_vault\_seal\_azurekeyvault\_vault\_name) | Name of the existing Azure Key Vault vault holding Vault's unseal key. Can be the same as `var.prereqs_keyvault_name`. | `string` | n/a | yes |
+| <a name="input_vault_license_keyvault_secret_id"></a> [vault\_license\_keyvault\_secret\_id](#input\_vault\_license\_keyvault\_secret\_id) | ID of Key Vault secret containing Vault license. Must be a Key Vault secret ID in the form `https://<vault-name>.vault.azure.net/secrets/<secret-name>[/<version>]` (Azure Government and Azure China DNS suffixes are also accepted). | `string` | n/a | yes |
 | <a name="input_vault_subnet_id"></a> [vault\_subnet\_id](#input\_vault\_subnet\_id) | Subnet ID for Vault server VMs. | `string` | n/a | yes |
-| <a name="input_vault_tls_ca_bundle_keyvault_secret_id"></a> [vault\_tls\_ca\_bundle\_keyvault\_secret\_id](#input\_vault\_tls\_ca\_bundle\_keyvault\_secret\_id) | ID of Key Vault secret containing Vault TLS custom CA bundle. | `string` | n/a | yes |
-| <a name="input_vault_tls_cert_keyvault_secret_id"></a> [vault\_tls\_cert\_keyvault\_secret\_id](#input\_vault\_tls\_cert\_keyvault\_secret\_id) | ID of Key Vault secret containing Vault TLS certificate. | `string` | n/a | yes |
-| <a name="input_vault_tls_privkey_keyvault_secret_id"></a> [vault\_tls\_privkey\_keyvault\_secret\_id](#input\_vault\_tls\_privkey\_keyvault\_secret\_id) | ID of Key Vault secret containing Vault TLS private key. | `string` | n/a | yes |
+| <a name="input_vault_tls_ca_bundle_keyvault_secret_id"></a> [vault\_tls\_ca\_bundle\_keyvault\_secret\_id](#input\_vault\_tls\_ca\_bundle\_keyvault\_secret\_id) | ID of Key Vault secret containing Vault TLS custom CA bundle. Must be a Key Vault secret ID in the form `https://<vault-name>.vault.azure.net/secrets/<secret-name>[/<version>]` (Azure Government and Azure China DNS suffixes are also accepted); the secret may be stored base64-encoded or as plain PEM. | `string` | n/a | yes |
+| <a name="input_vault_tls_cert_keyvault_secret_id"></a> [vault\_tls\_cert\_keyvault\_secret\_id](#input\_vault\_tls\_cert\_keyvault\_secret\_id) | ID of Key Vault secret containing Vault TLS certificate. Must be a Key Vault secret ID in the form `https://<vault-name>.vault.azure.net/secrets/<secret-name>[/<version>]` (Azure Government and Azure China DNS suffixes are also accepted); the secret may be stored base64-encoded or as plain PEM. | `string` | n/a | yes |
+| <a name="input_vault_tls_privkey_keyvault_secret_id"></a> [vault\_tls\_privkey\_keyvault\_secret\_id](#input\_vault\_tls\_privkey\_keyvault\_secret\_id) | ID of Key Vault secret containing Vault TLS private key. Must be a Key Vault secret ID in the form `https://<vault-name>.vault.azure.net/secrets/<secret-name>[/<version>]` (Azure Government and Azure China DNS suffixes are also accepted); the secret may be stored base64-encoded or as plain PEM. | `string` | n/a | yes |
 | <a name="input_vnet_id"></a> [vnet\_id](#input\_vnet\_id) | VNet ID where Vault resources will reside. | `string` | n/a | yes |
 | <a name="input_additional_package_names"></a> [additional\_package\_names](#input\_additional\_package\_names) | List of additional repository package names to install | `set(string)` | `[]` | no |
 | <a name="input_availability_zones"></a> [availability\_zones](#input\_availability\_zones) | List of Azure Availability Zones to spread Vault resources across. | `set(string)` | <pre>[<br/>  "1",<br/>  "2",<br/>  "3"<br/>]</pre> | no |
@@ -149,7 +205,9 @@ This module requires auto-unseal and defaults to the Azure Key Vault seal mechan
 | <a name="input_vault_port_api"></a> [vault\_port\_api](#input\_vault\_port\_api) | TCP port for Vault API listener | `number` | `8200` | no |
 | <a name="input_vault_port_cluster"></a> [vault\_port\_cluster](#input\_vault\_port\_cluster) | TCP port for Vault cluster address | `number` | `8201` | no |
 | <a name="input_vault_raft_performance_multiplier"></a> [vault\_raft\_performance\_multiplier](#input\_vault\_raft\_performance\_multiplier) | Raft performance multiplier value. Defaults to 5, which is the default Vault value. | `number` | `5` | no |
-| <a name="input_vault_seal_type"></a> [vault\_seal\_type](#input\_vault\_seal\_type) | n/a | `string` | `"azurekeyvault"` | no |
+| <a name="input_vault_seal_azurekeyvault_unseal_key_name"></a> [vault\_seal\_azurekeyvault\_unseal\_key\_name](#input\_vault\_seal\_azurekeyvault\_unseal\_key\_name) | Name of the existing Azure Key Vault key contained in `var.vault_seal_azurekeyvault_vault_name` to use for auto-unseal. The key must be an RSA key of 3072 bits or larger, or an RSA-HSM key. | `string` | `null` | no |
+| <a name="input_vault_seal_azurekeyvault_vault_name"></a> [vault\_seal\_azurekeyvault\_vault\_name](#input\_vault\_seal\_azurekeyvault\_vault\_name) | Name of the existing Azure Key Vault vault holding Vault's unseal key. Can be the same as `var.prereqs_keyvault_name`. | `string` | `null` | no |
+| <a name="input_vault_seal_type"></a> [vault\_seal\_type](#input\_vault\_seal\_type) | The seal type to use for Vault. Valid values are `azurekeyvault` and `shamir`. With `shamir`, auto-unseal is disabled: every node, including nodes the virtual machine scale set creates or replaces, starts sealed and must be unsealed manually. | `string` | `"azurekeyvault"` | no |
 | <a name="input_vault_telemetry_config"></a> [vault\_telemetry\_config](#input\_vault\_telemetry\_config) | Enable telemetry for Vault | `map(string)` | `null` | no |
 | <a name="input_vault_tls_cipher_suites"></a> [vault\_tls\_cipher\_suites](#input\_vault\_tls\_cipher\_suites) | TLS 1.2 cipher suites accepted by the Vault API listener. Leave `null` to keep Vault's built-in defaults. Has no effect on TLS 1.3 connections. The CNSA 1.0 suites are `TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384` and `TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384`. | `list(string)` | `null` | no |
 | <a name="input_vault_tls_disable_client_certs"></a> [vault\_tls\_disable\_client\_certs](#input\_vault\_tls\_disable\_client\_certs) | Disable Vault UI prompt for client certificates | `bool` | `false` | no |
@@ -179,6 +237,7 @@ This module requires auto-unseal and defaults to the Azure Key Vault seal mechan
 
 | Name | Description |
 | ---- | ----------- |
+| <a name="output_crypto_inventory"></a> [crypto\_inventory](#output\_crypto\_inventory) | Cryptographic settings and key/certificate references used by this deployment (no secret values). |
 | <a name="output_load_balancer_ip"></a> [load\_balancer\_ip](#output\_load\_balancer\_ip) | IP address of load balancer's frontend configuration |
 | <a name="output_resource_group_name"></a> [resource\_group\_name](#output\_resource\_group\_name) | Name of the Resource Group. |
 | <a name="output_vault_address"></a> [vault\_address](#output\_vault\_address) | HTTPS address of the Vault cluster DNS name. |

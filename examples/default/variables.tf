@@ -74,23 +74,43 @@ variable "prereqs_keyvault_rg_name" {
 
 variable "vault_license_keyvault_secret_id" {
   type        = string
-  description = "ID of Key Vault secret containing Vault license."
+  description = "ID of Key Vault secret containing Vault license. Must be a Key Vault secret ID in the form `https://<vault-name>.vault.azure.net/secrets/<secret-name>[/<version>]` (Azure Government and Azure China DNS suffixes are also accepted)."
+
+  validation {
+    condition     = can(regex("(?i)^https://[a-zA-Z0-9-]{3,24}\\.vault\\.(azure\\.net|usgovcloudapi\\.net|azure\\.cn)/secrets/[a-zA-Z0-9-]{1,127}(/[a-zA-Z0-9]{32})?/?$", var.vault_license_keyvault_secret_id))
+    error_message = "Value must be a Key Vault secret ID, for example `https://<vault-name>.vault.azure.net/secrets/<secret-name>`. Pass the secret ID, not the secret value."
+  }
 }
 
 variable "vault_tls_cert_keyvault_secret_id" {
   type        = string
-  description = "ID of Key Vault secret containing Vault TLS certificate."
+  description = "ID of Key Vault secret containing Vault TLS certificate. Must be a Key Vault secret ID in the form `https://<vault-name>.vault.azure.net/secrets/<secret-name>[/<version>]` (Azure Government and Azure China DNS suffixes are also accepted); the secret may be stored base64-encoded or as plain PEM."
+
+  validation {
+    condition     = can(regex("(?i)^https://[a-zA-Z0-9-]{3,24}\\.vault\\.(azure\\.net|usgovcloudapi\\.net|azure\\.cn)/secrets/[a-zA-Z0-9-]{1,127}(/[a-zA-Z0-9]{32})?/?$", var.vault_tls_cert_keyvault_secret_id))
+    error_message = "Value must be a Key Vault secret ID, for example `https://<vault-name>.vault.azure.net/secrets/<secret-name>`. Pass the secret ID, not the secret value."
+  }
 }
 
 variable "vault_tls_privkey_keyvault_secret_id" {
   type        = string
-  description = "ID of Key Vault secret containing Vault TLS private key."
+  description = "ID of Key Vault secret containing Vault TLS private key. Must be a Key Vault secret ID in the form `https://<vault-name>.vault.azure.net/secrets/<secret-name>[/<version>]` (Azure Government and Azure China DNS suffixes are also accepted); the secret may be stored base64-encoded or as plain PEM."
+
+  validation {
+    condition     = can(regex("(?i)^https://[a-zA-Z0-9-]{3,24}\\.vault\\.(azure\\.net|usgovcloudapi\\.net|azure\\.cn)/secrets/[a-zA-Z0-9-]{1,127}(/[a-zA-Z0-9]{32})?/?$", var.vault_tls_privkey_keyvault_secret_id))
+    error_message = "Value must be a Key Vault secret ID, for example `https://<vault-name>.vault.azure.net/secrets/<secret-name>`. Pass the secret ID, not the secret value."
+  }
 }
 
 variable "vault_tls_ca_bundle_keyvault_secret_id" {
   type        = string
-  description = "ID of Key Vault secret containing Vault TLS custom CA bundle."
+  description = "ID of Key Vault secret containing Vault TLS custom CA bundle. Must be a Key Vault secret ID in the form `https://<vault-name>.vault.azure.net/secrets/<secret-name>[/<version>]` (Azure Government and Azure China DNS suffixes are also accepted); the secret may be stored base64-encoded or as plain PEM."
   nullable    = true
+
+  validation {
+    condition     = var.vault_tls_ca_bundle_keyvault_secret_id == null ? true : can(regex("(?i)^https://[a-zA-Z0-9-]{3,24}\\.vault\\.(azure\\.net|usgovcloudapi\\.net|azure\\.cn)/secrets/[a-zA-Z0-9-]{1,127}(/[a-zA-Z0-9]{32})?/?$", var.vault_tls_ca_bundle_keyvault_secret_id))
+    error_message = "Value must be a Key Vault secret ID, for example `https://<vault-name>.vault.azure.net/secrets/<secret-name>`. Pass the secret ID, not the secret value."
+  }
 }
 
 #------------------------------------------------------------------------------
@@ -201,20 +221,37 @@ variable "vault_tls_enforce_strong_keys" {
 
 variable "vault_seal_type" {
   type        = string
-  description = ""
+  description = "The seal type to use for Vault. Valid values are `azurekeyvault` and `shamir`. With `shamir`, auto-unseal is disabled: every node, including nodes the virtual machine scale set creates or replaces, starts sealed and must be unsealed manually."
   default     = "azurekeyvault"
+
+  validation {
+    condition     = var.vault_seal_type == "shamir" || var.vault_seal_type == "azurekeyvault"
+    error_message = "The seal type must be shamir or azurekeyvault."
+  }
 }
 
 variable "vault_seal_azurekeyvault_vault_name" {
   type        = string
   description = "Name of the existing Azure Key Vault vault holding Vault's unseal key. Can be the same as `var.prereqs_keyvault_name`."
+  default     = null
   nullable    = true
+
+  validation {
+    condition     = var.vault_seal_type != "azurekeyvault" || var.vault_seal_azurekeyvault_vault_name != null
+    error_message = "`vault_seal_azurekeyvault_vault_name` must be set when `vault_seal_type` is `azurekeyvault`."
+  }
 }
 
 variable "vault_seal_azurekeyvault_unseal_key_name" {
   type        = string
-  description = "Name of the existing Azure Key Vault key contained in `var.vault_seal_azurekeyvault_vault_name` to use for auto-unseal"
+  description = "Name of the existing Azure Key Vault key contained in `var.vault_seal_azurekeyvault_vault_name` to use for auto-unseal. The key must be an RSA key of 3072 bits or larger, or an RSA-HSM key."
+  default     = null
   nullable    = true
+
+  validation {
+    condition     = var.vault_seal_type != "azurekeyvault" || var.vault_seal_azurekeyvault_unseal_key_name != null
+    error_message = "`vault_seal_azurekeyvault_unseal_key_name` must be set when `vault_seal_type` is `azurekeyvault`."
+  }
 }
 
 variable "vault_raft_performance_multiplier" {

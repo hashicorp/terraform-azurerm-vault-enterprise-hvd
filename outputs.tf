@@ -61,3 +61,37 @@ output "vault_cli_config" {
     %{endif~}
   EOF
 }
+
+output "crypto_inventory" {
+  description = "Cryptographic settings and key/certificate references used by this deployment (no secret values)."
+  value = {
+    cloud         = "azure"
+    vault_version = var.vault_version
+    listener = {
+      api_port                           = var.vault_port_api
+      cluster_port                       = var.vault_port_cluster
+      tls_min_version                    = var.vault_tls_min_version
+      tls_cipher_suites                  = var.vault_tls_cipher_suites
+      tls_disable_client_certs           = var.vault_tls_disable_client_certs
+      tls_require_and_verify_client_cert = var.vault_tls_require_and_verify_client_cert
+    }
+    load_balancer = {
+      type            = var.create_lb ? "standard" : null
+      scheme          = var.create_lb ? (var.lb_is_internal ? "internal" : "external") : "none"
+      tls_termination = var.create_lb ? "passthrough" : null
+    }
+    tls_material = {
+      cert                   = var.vault_tls_cert_keyvault_secret_id
+      key                    = var.vault_tls_privkey_keyvault_secret_id
+      ca_bundle              = var.vault_tls_ca_bundle_keyvault_secret_id
+      startup_check_enforced = var.vault_tls_enforce_strong_keys
+    }
+    seal = {
+      type = var.vault_seal_type
+      key  = var.vault_seal_type == "azurekeyvault" ? "${var.vault_seal_azurekeyvault_vault_name}/${var.vault_seal_azurekeyvault_unseal_key_name}" : null
+    }
+    disk_encryption = {
+      key = var.vm_disk_encryption_set_name
+    }
+  }
+}
