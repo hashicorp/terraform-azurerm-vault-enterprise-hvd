@@ -50,11 +50,13 @@ module "default_example" {
   #------------------------------------------------------------------------------
   # Compute
   #------------------------------------------------------------------------------
-  enable_vault_cluster_port_listener = var.enable_vault_cluster_port_listener
-  vm_ssh_public_key                  = var.vm_ssh_public_key
-  vmss_vm_count                      = var.vmss_vm_count
-  vm_sku                             = var.vm_sku
-  vm_os_image                        = var.vm_os_image
+  enable_vault_cluster_port_listener          = var.enable_vault_cluster_port_listener
+  vm_ssh_public_key                           = var.vm_ssh_public_key
+  vmss_vm_count                               = var.vmss_vm_count
+  vmss_automatic_instance_repair_enabled      = var.vmss_automatic_instance_repair_enabled
+  vmss_automatic_instance_repair_grace_period = var.vmss_automatic_instance_repair_grace_period
+  vm_sku                                      = var.vm_sku
+  vm_os_image                                 = var.vm_os_image
 
   #------------------------------------------------------------------------------
   # DNS
