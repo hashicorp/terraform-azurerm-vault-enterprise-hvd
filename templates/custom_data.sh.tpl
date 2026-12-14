@@ -296,8 +296,9 @@ function install_vault_plugins {
   sudo chown -R $VAULT_USER:$VAULT_GROUP $VAULT_DIR_PLUGINS
 }
 
-# retrieve_tls_secret_from_kv streams a Key Vault secret into a root-only file without holding the
-# value in a shell variable. Secrets stored base64-encoded are decoded; plain PEM is written as-is.
+# retrieve_tls_secret_from_kv streams a Key Vault secret into an owner-only (umask 077) file without
+# holding the value in a shell variable. Secrets stored base64-encoded are decoded; plain PEM is
+# written as-is. The caller hands ownership to the Vault user.
 function retrieve_tls_secret_from_kv {
   local SECRET_ID="$1"
   local DESTINATION_PATH="$2"
