@@ -2,7 +2,7 @@
 
 Terraform module aligned with HashiCorp Validated Designs (HVD) to deploy Vault Enterprise on Azure using Virtual Machines. This module deploys Vault Enterprise with integrated storage.
 
-![HVD Vault Architecture diagram](https://raw.githubusercontent.com/hashicorp/terraform-aws-vault-enterprise-hvd/main/docs/images/080-hvd-vault-networking-diagram.png "HVD Vault Architecture diagram")
+![HVD Vault Architecture diagram](docs/images/080-hvd-vault-networking-diagram.png "HVD Vault Architecture diagram")
 
 ## Prerequisites
 
@@ -21,11 +21,11 @@ Upon first deployment, Vault servers will auto-join and form a fresh cluster. Th
 
 ## Examples
 
-Example deployment scenarios can be found in the `examples` directory of this repo [here](https://github.com/hashicorp/terraform-azurerm-vault-enterprise-hvd/blob/0.2.0/examples/default/README.md). These examples cover multiple capabilities of the module and are meant to serve as a starting point for operators.
+Example deployment scenarios can be found in the `examples` directory of this repo [here](examples/default/README.md). These examples cover multiple capabilities of the module and are meant to serve as a starting point for operators.
 
 ## Deployment Options
 
-see [Deployment customizations](https://github.com/hashicorp/terraform-azurerm-vault-enterprise-hvd/blob/0.2.0/docs/deployment-customizations.md)
+see [Deployment customizations](docs/deployment-customizations.md)
 
 ## TLS
 
@@ -91,7 +91,7 @@ FIPS 140-3 builds offer neither group (measured on 2.2.2 FIPS 140-3).
 
 ## Replication
 
-For cross-cluster disaster recovery or performance replication requirements, see [Replication](https://github.com/hashicorp/terraform-azurerm-vault-enterprise-hvd/blob/0.2.0/docs/replication.md).
+For cross-cluster disaster recovery or performance replication requirements, see [Replication](docs/replication.md).
 
 ## Load Balancing
 
